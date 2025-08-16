@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Emoji Catcher Game 🎮</title>
+  <style>
+    body { margin:0; overflow:hidden; font-family:"Poppins", sans-serif; background:linear-gradient(180deg,#1e3c72,#2a5298); color:white; text-align:center; }
+    canvas { display:block; margin:auto; background:transparent; }
+    #hud { position:absolute; top:10px; left:50%; transform:translateX(-50%); display:flex; gap:30px; padding:10px 20px; border-radius:20px; background:rgba(255,255,255,0.1); backdrop-filter:blur(10px); font-size:18px; }
+    #menu, #gameOver { position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); background:rgba(0,0,0,0.7); padding:30px; border-radius:20px; text-align:center; }
+    input { padding:8px 12px; border-radius:8px; border:none; margin-bottom:10px; }
+    button { margin:10px; padding:10px 20px; border:none; border-radius:10px; font-size:16px; cursor:pointer; background:#ff9800; color:white; transition:0.3s; }
+    button:hover { background:#ff5722; }
+    #instructions { position:absolute; bottom:20px; left:50%; transform:translateX(-50%); background:rgba(255,255,255,0.1); padding:10px 20px; border-radius:15px; backdrop-filter:blur(8px); }
+    .arrow { display:inline-block; font-size:24px; margin:0 5px; animation:bounce 1s infinite; }
+    @keyframes bounce { 0%,100%{transform:translateY(0);}50%{transform:translateY(-8px);} }
+    #leaderboard { margin-top:20px; text-align:left; background:rgba(255,255,255,0.1); padding:10px 15px; border-radius:15px; max-width:250px; margin-left:auto; margin-right:auto; }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div>⭐ Score: <span id="score">0</span></div>
+    <div>⏳ Time: <span id="timer">30</span>s</div>
+    <div>🎯 Level: <span id="level">Easy</span></div>
+  </div>
+
+  <canvas id="gameCanvas" width="500" height="600"></canvas>
+
+  <div id="menu">
+    <h2>🎮 Emoji Catcher Game</h2>
+    <p>Enter Your Name:</p>
+    <input type="text" id="playerName" placeholder="Your name" />
+    <p>Select Difficulty</p>
+    <button onclick="startGame('Easy')">Easy</button>
+    <button onclick="startGame('Hard')">Hard</button>
+    <button onclick="startGame('Extreme')">Extreme</button>
+  </div>
+
+  <div id="gameOver" style="display:none;">
+    <h2>Game Over!</h2>
+    <p>Your Score: <span id="finalScore"></span></p>
+    <div id="leaderboard"></div>
+    <button onclick="restartGame()">Play Again</button>
+  </div>
+
+  <div id="instructions">
+    Use <span class="arrow">⬅️</span> <span class="arrow">➡️</span> to move the basket
+  </div>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.getElementById("score");
+    const timerEl = document.getElementById("timer");
+    const levelEl = document.getElementById("level");
+    const leaderboardEl = document.getElementById("leaderboard");
+    const playerNameInput = document.getElementById("playerName");
+
+    let basket = { x: 200, y: 550, width: 80, height: 40, speed: 25 };
+    let items = [];
+    let score = 0;
+    let timer = 30;
+    let gameInterval;
+    let dropSpeed = 2;
+    let gameRunning = false;
+    let playerName = "Player";
+
+    function startGame(level) {
+      const name = playerNameInput.value.trim();
+      if(name) playerName = name;
+
+      document.getElementById("menu").style.display = "none";
+      document.getElementById("gameOver").style.display = "none";
+      score = 0;
+      timer = 30;
+      items = [];
+      scoreEl.innerText = score;
+      timerEl.innerText = timer;
+      levelEl.innerText = level;
+
+      if(level === "Easy") dropSpeed = 2;
+      if(level === "Hard") dropSpeed = 4;
+      if(level === "Extreme") dropSpeed = 6;
+
+      gameRunning = true;
+      gameInterval = setInterval(gameLoop, 30);
+      startTimer();
+    }
+
+    function startTimer() {
+      let countdown = setInterval(() => {
+        if (!gameRunning) return clearInterval(countdown);
+        timer--;
+        timerEl.innerText = timer;
+        if (timer <= 0) {
+          endGame();
+          clearInterval(countdown);
+        }
+      }, 1000);
+    }
+
+    async function endGame() {
+      gameRunning = false;
+      clearInterval(gameInterval);
+      document.getElementById("finalScore").innerText = score;
+      document.getElementById("gameOver").style.display = "block";
+
+      try {
+        await fetch("http://localhost:5000/score", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ player: playerName, score: score })
+        });
+
+        const res = await fetch("http://localhost:5000/scores");
+        const scores = await res.json();
+
+        scores.sort((a,b) => b.score - a.score);
+        const top10 = scores.slice(0,10);
+
+        leaderboardEl.innerHTML = "<h3>🏆 Leaderboard</h3>";
+        top10.forEach((s,i) => {
+          leaderboardEl.innerHTML += `${i+1}. ${s.player}: ${s.score}<br>`;
+        });
+
+      } catch(err) {
+        console.log("Error:", err);
+      }
+    }
+
+    function restartGame() {
+      document.getElementById("menu").style.display = "block";
+      document.getElementById("gameOver").style.display = "none";
+      leaderboardEl.innerHTML = "";
+      playerNameInput.value = "";
+    }
+
+    function gameLoop() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = "#ffcc00";
+      ctx.beginPath();
+      ctx.rect(basket.x, basket.y, basket.width, basket.height);
+      ctx.fill();
+
+      if (Math.random() < 0.04) {
+        let type = Math.random() < 0.8 ? "emoji" : "bomb";
+        items.push({ x: Math.random()*450, y: -30, type });
+      }
+
+      items.forEach((item, i) => {
+        item.y += dropSpeed;
+        ctx.font = "28px Poppins";
+        ctx.fillText(item.type === "emoji" ? "😀" : "💣", item.x, item.y);
+
+        if (item.x < basket.x + basket.width &&
+            item.x + 20 > basket.x &&
+            item.y < basket.y + basket.height &&
+            item.y + 20 > basket.y) {
+          if(item.type === "emoji") score += 10;
+          else score -= 5;
+          scoreEl.innerText = score;
+          items.splice(i,1);
+        }
+      });
+    }
+
+    document.addEventListener("keydown", e => {
+      if (e.key === "ArrowLeft" && basket.x > 0) basket.x -= basket.speed;
+      if (e.key === "ArrowRight" && basket.x < canvas.width - basket.width) basket.x += basket.speed;
+    });
+  </script>
+</body>
+</html>
